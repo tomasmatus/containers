@@ -12,7 +12,7 @@
 
   packageRules: [
     {
-      matchManagers: ["docker"],
+      matchManagers: ["dockerfile"],
       labels: ["container-update"],
       // Set major version increment to 1 globally
       maxMajorIncrement: 1,
