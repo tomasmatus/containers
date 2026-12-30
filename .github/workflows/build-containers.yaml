@@ -53,7 +53,7 @@ jobs:
 
       - name: Build image
         id: buildah_build
-        uses: redhat-actions/buildah-build@v2
+        uses: redhat-actions/buildah-build@v3
         with:
           containerfiles: |
             ./containers/${{ matrix.container_dir }}/Containerfile
