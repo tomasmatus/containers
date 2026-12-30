@@ -1,0 +1,21 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: [
+    "config:recommended",
+    ":disableRateLimiting",
+    ":dependencyDashboard",
+    ":semanticCommits",
+    ":timezone(Europe/Prague)"
+  ],
+
+  dependencyDashboardTitle: "Renovate Dashboard 🤖",
+
+  packageRules: [
+    {
+      matchManagers: ["docker"],
+      labels: ["container-update"],
+      // Set major version increment to 1 globally
+      maxMajorIncrement: 1,
+    },
+  ]
+}
