@@ -65,4 +65,5 @@ jobs:
           file: ./containers/${{ inputs.app_name }}/Containerfile
           tags: ${{ steps.metadata.outputs.tags }}
           labels: ${{ steps.metadata.outputs.labels }}
+          annotations: ${{ steps.metadata.outputs.labels }}
           push: ${{ inputs.push_image }}
