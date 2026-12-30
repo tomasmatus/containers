@@ -1,0 +1,68 @@
+---
+name: Build container
+on:
+  workflow_call:
+    inputs:
+      app_name:
+        type: string
+        description: App name
+        required: true
+      app_version:
+        type: string
+        description: App version
+        required: true
+      push_image:
+        type: boolean
+        description: Push container to ghcr.io
+        required: true
+
+env:
+  IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"
+
+jobs:
+  build_container:
+    name: Build and push image
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Image metadata
+        uses: docker/metadata-action@v6
+        id: metadata
+        with:
+          images: |
+            ${{ env.IMAGE_REGISTRY }}/${{ inputs.app_name }}
+          tags: |
+            # only allow :latest and :version tags when this job runs on default branch
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=${{ inputs.app_version }},enable={{is_default_branch}}
+            type=sha
+          labels: |
+            org.opencontainers.image.url=https://github.com/${{ github.repository_owner }}/${{ inputs.app_name }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ inputs.app_version }}
+
+      - name: Log into github registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build container
+        uses: docker/build-push-action@v7
+        with:
+          context: ./containers/${{ inputs.app_name }}
+          file: ./containers/${{ inputs.app_name }}/Containerfile
+          tags: ${{ steps.metadata.outputs.tags }}
+          labels: ${{ steps.metadata.outputs.labels }}
+          push: ${{ inputs.push_image }}

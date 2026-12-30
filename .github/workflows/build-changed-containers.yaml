@@ -1,0 +1,103 @@
+---
+name: Build changed containers
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'containers/*/Containerfile'
+  pull_request:
+
+jobs:
+  prepare:
+    name: Find changed containers to rebuild
+    runs-on: ubuntu-latest
+    outputs:
+      has_changes: ${{ steps.changes.outputs.has_changes }}
+      matrix: ${{ steps.changes.outputs.matrix }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Dump GitHub context
+        env:
+          GITHUB_CONTEXT: ${{ toJson(github) }}
+        run: echo "$GITHUB_CONTEXT"
+
+      - name: Detect changed Containerfiles and versions
+        id: changes
+        shell: bash
+        run: |
+          set -xeuo pipefail
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+            HEAD="${{ github.event.pull_request.head.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+            HEAD="${{ github.sha }}"
+          fi
+
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            echo "Could not determine base commit, skipping"
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo 'matrix={"include":[]}' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed_files="$(git diff --name-only --diff-filter=ACMR "$BASE...$HEAD" -- ':(glob)containers/*/Containerfile')"
+
+          matrix_items=()
+
+          while IFS= read -r file; do
+            echo ${file}
+            [ -z "$file" ] && continue
+
+            app_name="$(basename "$(dirname "$file")")"
+
+            tag_line="$(grep -m 1 -E '^ARG\s+TAG\s*=\s*' "$file" || true)"
+            version="${tag_line#*=}"
+            version="$(printf '%s' "$version" | tr -d '\r' | sed -e 's/[[:space:]]*$//' -e "s/^['\"]//" -e "s/['\"]$//")"
+
+            if [ -z "$version" ]; then
+              echo "::error file=${file}::No 'ARG TAG=<version>' found in ${file}"
+              exit 1
+            fi
+
+            matrix_items+=("$(jq -cn --arg app "$app_name" --arg version "$version" \
+              '{app_name: $app, app_version: $version}')")
+          done <<< "$changed_files"
+
+          if [ "${#matrix_items[@]}" -eq 0 ]; then
+            echo "No changed Containerfiles found"
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo 'matrix={"include":[]}' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          matrix="$(printf '%s\n' "${matrix_items[@]}" | jq -sc '{include: .}')"
+          echo ${matrix}
+          echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.app_name }} ${{ matrix.app_version }}
+    needs: prepare
+    if: needs.prepare.outputs.has_changes == 'true'
+
+    permissions:
+      contents: read
+      packages: write
+
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+
+    uses: ./.github/workflows/build-container.yaml
+    with:
+      app_name: ${{ matrix.app_name }}
+      app_version: ${{ matrix.app_version }}
+      push_image: ${{ github.event_name == 'push' }}
